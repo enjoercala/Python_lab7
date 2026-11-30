@@ -3,8 +3,8 @@ import pymupdf as fitz
 from .models import Block, PageData
 from .text_recognition import native_lines, ocr_lines
 
-FIG = re.compile(r'^Рис(?:унок|\.)?\s*(\d+)\s*[.\-–—:]?\s*(.*)$', re.I)
-TAB = re.compile(r'^(?:Таблица|Продолжение\s+таблицы)\s+(\d+)\s*[.\-–—:]?\s*(.*)$', re.I)
+FIG = re.compile(r'^Рис(?:унок|\.)?\s*(\d+)\s*[.\-–—:\s]*(.*)$', re.I)
+TAB = re.compile(r'^(?:Таблица|Продолжение\s+таблицы)\s+(\d+)\s*[.\-–—:\s]*(.*)$', re.I)
 
 def coverage(a,b):
     return (a & b).get_area() / max(a.get_area(), 0.001)
@@ -13,13 +13,16 @@ def classify(line, center):
     r,t,size,bold,source = line
     if FIG.match(t): return 'figure_caption'
     if TAB.match(t): return 'table_caption'
-    if re.match(r'^\d+\.\d+\.\d+\.?\s+[А-ЯA-Z]',t): return 'heading_3'
-    if re.match(r'^\d+\.\d+\.?\s+\D',t): return 'heading_2'
+    # Numbering alone is insufficient: a full-width sentence may start with 3.11.
+    short_heading = len(t) <= 80 and r.width < 300
+    if short_heading and (bold or source == 'ocr'):
+        if re.match(r'^\d+\.\d+\.\d+\.?\s+[А-ЯA-Z]', t): return 'heading_3'
+        if re.match(r'^\d+\.\d+\.?\s+[А-ЯA-Z]', t): return 'heading_2'
     if bold and size >= 13 and len(t)<150: return 'heading_1'
     if t in {'Числа','Строка','Список','Словарь','Множество'} and r.width<100: return 'heading_3'
     if (bold or (source=='ocr' and len(t)<45 and r.width<240)) and len(t)<80 and abs((r.x0+r.x1)/2-center)<30:
         return 'heading_3' if t in {'Числа','Строка','Список','Словарь','Множество'} else 'heading_2'
-    if source=='ocr' and re.match(r'^\d+\.\s+\D',t) and len(t)<80: return 'heading_1'
+    if source=='ocr' and re.match(r'^\d+\.\s+[А-ЯA-Z]',t) and short_heading: return 'heading_1'
     return 'text'
 
 def default_tables(page):

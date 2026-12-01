@@ -16,7 +16,13 @@ def native_lines(page):
 def ocr_lines(page, rect, dpi=300):
     pix = page.get_pixmap(dpi=dpi, clip=rect, alpha=False)
     im = Image.frombytes('RGB', (pix.width, pix.height), pix.samples)
-    data = pytesseract.image_to_data(im, lang='rus+eng', config='--psm 3', output_type=pytesseract.Output.DICT)
+    try:
+        data = pytesseract.image_to_data(im, lang='rus+eng', config='--psm 3', output_type=pytesseract.Output.DICT)
+    except pytesseract.TesseractNotFoundError as exc:
+        raise RuntimeError(
+            "Для OCR растровых областей установите Tesseract OCR "
+            "(macOS: brew install tesseract tesseract-lang)."
+        ) from exc
     groups = defaultdict(list)
     for i, t in enumerate(data['text']):
         if t.strip(): groups[(data['block_num'][i], data['par_num'][i], data['line_num'][i])].append(i)

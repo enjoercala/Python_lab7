@@ -1,4 +1,5 @@
 import re
+import warnings
 import pymupdf as fitz
 from .models import Block, PageData
 from .text_recognition import native_lines, ocr_lines
@@ -48,7 +49,12 @@ def segment_page(page, dpi=150, table_provider=None):
         if len(existing)>=3: continue
         # Large or full-width images without a known caption may contain text.
         if r.width>page.rect.width*.78:
-            for l in ocr_lines(page,r):
+            try:
+                recovered = ocr_lines(page,r)
+            except RuntimeError as exc:
+                warnings.warn(f"OCR raster area skipped: {exc}", RuntimeWarning)
+                recovered = []
+            for l in recovered:
                 if not any(coverage(l[0],old[0])>.65 for old in lines): lines.append(l)
         else: candidates.append(r)
     # A caption recovered by OCR can identify a previously unlabelled figure.

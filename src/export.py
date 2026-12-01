@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 
 import pymupdf as fitz
+import pytesseract
+from PIL import Image
 
 from .models import Block, PageData
 
@@ -15,8 +17,37 @@ PICTURE_TYPES = {"figure", "figure_caption"}
 
 def _plain_block_text(block: Block, page: fitz.Page) -> str:
     if block.type == "table":
-        # Text layer inside the table bbox preserves row/cell content when available.
-        return page.get_text("text", clip=fitz.Rect(block.bbox)).strip()
+        # Extract cell-by-cell so columns do not get merged or reordered by plain text.
+        target = fitz.Rect(block.bbox)
+        matches = []
+        for table in page.find_tables().tables:
+            rect = fitz.Rect(table.bbox)
+            overlap = (target & rect).get_area() / max(target.get_area(), 0.001)
+            if overlap >= 0.65:
+                matches.append((overlap, table))
+        if matches:
+            table = max(matches, key=lambda item: item[0])[1]
+            rows = []
+            for row in table.extract():
+                values = [str(cell).replace("\n", " ").strip() if cell else "" for cell in row]
+                while values and not values[-1]:
+                    values.pop()
+                if any(values):
+                    rows.append("\t".join(values))
+            if rows:
+                return "\n".join(rows)
+        # A table may be embedded as a raster image; OCR its crop when no
+        # selectable cell text is available.
+        pix = page.get_pixmap(dpi=300, clip=target, alpha=False)
+        image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+        try:
+            recognized = pytesseract.image_to_string(image, lang="rus+eng", config="--psm 6").strip()
+        except pytesseract.TesseractNotFoundError:
+            recognized = ""
+        if recognized:
+            return recognized
+        # Keep a fallback for tables not detected by PyMuPDF's table finder.
+        return page.get_text("text", clip=target).strip()
     return block.text.strip()
 
 
